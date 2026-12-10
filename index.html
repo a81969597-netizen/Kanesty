@@ -8,6 +8,12 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&family=Tajawal:wght@400;500;700&display=swap" rel="stylesheet">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="حضور">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230f6b52'/%3E%3Ctext x='16' y='23' font-size='18' text-anchor='middle' fill='white'%3E%E2%9B%AA%3C/text%3E%3C/svg%3E">
 <style>
 :root{
@@ -12856,7 +12862,7 @@ function viewLanding() {
   $app.innerHTML =
     '<div class="wrap" style="padding:7vh 14px 30px">' +
       '<div class="center" style="margin-bottom:22px">' +
-        '<div style="color:#312e81;line-height:0">' + churchIcon(64) + "</div>" +
+        '<div style="color:#0f6b52;line-height:0">' + churchIcon(64) + "</div>" +
         "<h1 style=\"margin-top:8px\">" + esc(S.church || "حضور الخدمة") + "</h1>" +
         '<p class="muted">تسجيل حضور المخدومين بمسح كود الـ QR</p>' +
       "</div>" +
@@ -12880,7 +12886,7 @@ function viewLogin(admin) {
   $app.innerHTML =
     '<div class="wrap" style="padding:7vh 14px 30px;max-width:460px">' +
       '<div class="center" style="margin-bottom:16px">' +
-        '<div style="color:#312e81;line-height:0">' + churchIcon(48) + "</div>" +
+        '<div style="color:#0f6b52;line-height:0">' + churchIcon(48) + "</div>" +
         "<h1>" + (admin ? "دخول المسؤول" : "دخول الخادم") + "</h1>" +
         '<p class="muted">' + esc(S.church || "") + "</p>" +
       "</div>" +
@@ -12900,7 +12906,7 @@ function viewLogin(admin) {
       '<p class="center" style="margin-top:14px"><a href="#/">رجوع</a></p>' +
     "</div>";
   var inp = document.getElementById("u");
-  if (inp) setTimeout(function () { inp.focus(); }, 60);
+  if (inp && !("ontouchstart" in window)) inp.focus();
 }
 
 async function doLogin(ev) {
@@ -12946,7 +12952,7 @@ async function viewAdmin() {
   try { d = await api("app_dashboard"); } catch (e) { return fail(e); }
   var st = d.stats || {};
   var last = d.last_meeting;
-  var lastPct = last && st.people ? Math.round((last.attended / st.people) * 100) : 0;
+  var lastPct = last && last.total ? Math.round((last.attended / last.total) * 100) : 0;
 
   var body =
     '<div class="grid g4" style="margin:12px 0">' +
@@ -12962,7 +12968,7 @@ async function viewAdmin() {
         ? '<p><b style="font-size:1.05rem">' + esc(last.title) + "</b><br>" +
           '<small>' + esc(fmtDate(last.meeting_date)) + "</small></p>" +
           '<div style="display:flex;justify-content:space-between;font-size:.85rem;margin-top:6px">' +
-            "<span>" + last.attended + " من " + (st.people || 0) + " حاضر</span><span>" + lastPct + "%</span></div>" +
+            "<span>" + last.attended + " من " + (last.total || 0) + " حاضر</span><span>" + lastPct + "%</span></div>" +
           '<div class="progress"><i style="width:' + lastPct + '%"></i></div>' +
           '<div class="btnrow" style="margin-top:12px">' +
             '<button class="btn primary sm" onclick="go(\'#/admin/meetings/' + last.id + '\')">كشف الحضور</button>' +
@@ -13052,7 +13058,8 @@ function renderPeople() {
         "</div>";
       }).join("") : '<div class="empty">مفيش نتائج</div>') +
     "</div></div>" +
-    '<p class="center muted" style="font-size:.78rem">' + rows.length + " مخدوم</p>";
+    '<p class="center muted" style="font-size:.78rem">' + rows.length + " مخدوم" +
+      (admin ? ' · تضيف المخدوم للاجتماع من صفحة الاجتماع نفسه' : "") + "</p>";
 
   $app.innerHTML = shell("#/admin/people", body);
 }
@@ -13247,33 +13254,132 @@ async function viewMeetingDetail(id) {
       '<h2>' + esc(m.title) + (admin ? '<button class="btn sm" onclick="meetingForm(\'' + m.id + '\')">تعديل</button>' : "") + "</h2>" +
       '<p class="muted">' + esc(fmtDate(m.meeting_date)) + (m.notes ? " · " + esc(m.notes) : "") + "</p>" +
       '<div style="display:flex;justify-content:space-between;font-size:.9rem;margin-top:8px">' +
-        "<span><b>" + st.attended + "</b> حاضر · " + st.absent + " غايب</span><span>" + pct + "%</span></div>" +
+        "<span><b>" + st.attended + "</b> حاضر · " + st.absent + " غايب من " + st.total + "</span><span>" + pct + "%</span></div>" +
       '<div class="progress"><i style="width:' + pct + '%"></i></div>' +
       '<div class="btnrow" style="margin-top:12px">' +
-        '<button class="btn primary" onclick="go(\'#/scan?m=' + m.id + '\')">افتح الماسح</button>' +
+        (admin ? '<button class="btn primary" onclick="rosterPicker()">+ ضيف مخدومين للاجتماع</button>' : "") +
+        '<button class="btn" onclick="go(\'#/scan?m=' + m.id + '\')">افتح الماسح</button>' +
         '<button class="btn" onclick="go(\'#/admin/reports?m=' + m.id + '\')">تقرير وطباعة</button>' +
-        '<button class="btn" onclick="exportCSV(\'' + m.id + '\')">CSV</button>' +
       "</div>" +
     "</div>" +
-    '<div class="card"><h2>كشف الحضور</h2><div class="list">' +
-      (roster.length ? roster.map(function (r) {
-        return '<div class="row">' +
-          '<div class="avatar" style="' + (r.attended ? "background:#ecfdf5;color:#059669" : "background:#f1f5f9;color:#94a3b8") + '">' +
-            (r.attended ? "✓" : "—") + "</div>" +
-          '<div class="main"><b>' + esc(r.name) + "</b><span>" +
-            '<span class="chip">' + esc(r.code) + "</span>" +
-            (r.group_name ? " · " + esc(r.group_name) : "") +
-            (r.attended ? " · " + esc(fmtTime(r.scanned_at)) + (r.method === "manual" ? " (يدوي)" : "") : "") +
-          "</span></div>" +
-          (admin
-            ? '<button class="btn sm ' + (r.attended ? "bad" : "ok") + '" onclick="toggleAtt(\'' + r.person_id + '\',' + (r.attended ? "false" : "true") + ')">' +
-              (r.attended ? "إلغاء" : "تحضير") + "</button>"
-            : "") +
-        "</div>";
-      }).join("") : '<div class="empty">مفيش مخدومين مسجلين</div>') +
-    "</div></div>";
+
+    '<div class="card"><h2>مخدومين الاجتماع <span class="chip">' + roster.length + "</span></h2>" +
+      (roster.length
+        ? '<div class="list">' + roster.map(function (r) {
+            return '<div class="row">' +
+              '<div class="avatar" style="' + (r.attended ? "background:#dcece4;color:#0f6b52" : "background:#eef3ef;color:#8a9a92") + '">' +
+                (r.attended ? "✓" : "—") + "</div>" +
+              '<div class="main"><b>' + esc(r.name) + "</b><span>" +
+                '<span class="chip">' + esc(r.code) + "</span>" +
+                (r.group_name ? " · " + esc(r.group_name) : "") +
+                (r.attended ? " · " + esc(fmtTime(r.scanned_at)) + (r.method === "manual" ? " (يدوي)" : "") : "") +
+              "</span></div>" +
+              (admin
+                ? '<button class="btn sm ' + (r.attended ? "bad" : "ok") + '" onclick="toggleAtt(\'' + r.person_id + '\',' + (r.attended ? "false" : "true") + ')">' +
+                    (r.attended ? "إلغاء" : "تحضير") + "</button>" +
+                  '<button class="btn sm" onclick="removeFromMeeting(\'' + r.person_id + '\')">✕</button>'
+                : "") +
+            "</div>";
+          }).join("") + "</div>"
+        : '<div class="empty">مفيش مخدومين في الاجتماع ده لسه.<br>' +
+          (admin ? '<button class="btn primary sm" style="margin-top:10px" onclick="rosterPicker()">+ ضيف مخدومين</button>' : "") +
+          "</div>") +
+    "</div>";
 
   $app.innerHTML = shell("#/admin/meetings", body);
+}
+
+/* ---------- إضافة مخدومين للاجتماع ---------- */
+
+var PICK = [];
+
+async function rosterPicker() {
+  if (!CUR_MEETING) return;
+  var mid = CUR_MEETING.meeting.id;
+  var d;
+  try { d = await api("app_people", { p_search: null }); } catch (e) { return toast(e.message, "bad"); }
+  var inMeeting = {};
+  (CUR_MEETING.roster || []).forEach(function (r) { inMeeting[r.person_id] = true; });
+  PICK = (d.people || []).filter(function (p) { return p.active && !inMeeting[p.id]; });
+
+  modal(
+    "<h2>ضيف مخدومين للاجتماع</h2>" +
+    '<p class="hint">' + esc(CUR_MEETING.meeting.title) + "</p>" +
+    (PICK.length
+      ? '<div class="list" id="picklist" style="max-height:42vh;overflow:auto;border:1px solid var(--line);border-radius:12px;padding:4px 10px">' +
+        PICK.map(function (p) {
+          return '<label class="row" style="cursor:pointer">' +
+            '<input type="checkbox" class="pick" value="' + p.id + '" style="width:20px;height:20px">' +
+            '<div class="main"><b>' + esc(p.name) + '</b><span><span class="chip">' + esc(p.code) + "</span>" +
+            (p.group_name ? " · " + esc(p.group_name) : "") + "</span></div></label>";
+        }).join("") + "</div>" +
+        '<div class="btnrow" style="margin-top:12px">' +
+          '<button class="btn primary" onclick="addPicked()">أضف المحددين</button>' +
+          '<button class="btn" onclick="pickAll()">حدد الكل</button>' +
+          '<button class="btn" onclick="closeModal()">إلغاء</button>' +
+        "</div>"
+      : '<p class="muted">كل المخدومين المسجلين في الاجتماع ده بالفعل.</p>' +
+        '<div class="btnrow"><button class="btn" onclick="closeModal()">تمام</button></div>') +
+    '<hr style="border:0;border-top:1px solid var(--line);margin:16px 0">' +
+    "<h3>أو ضيف مخدوم جديد هنا</h3>" +
+    '<form onsubmit="addNewToMeeting(event)">' +
+      '<label class="f" for="np_name">الاسم</label>' +
+      '<input class="input" id="np_name" required>' +
+      '<label class="f" for="np_phone">التليفون (اختياري)</label>' +
+      '<input class="input" id="np_phone" inputmode="tel">' +
+      '<label class="f" for="np_group">الأسرة (اختياري)</label>' +
+      '<input class="input" id="np_group">' +
+      '<button class="btn ok block" style="margin-top:12px" type="submit">أضف وضيفه للاجتماع</button>' +
+    "</form>"
+  );
+}
+
+function pickAll() {
+  var boxes = document.querySelectorAll(".pick");
+  var allOn = true;
+  for (var i = 0; i < boxes.length; i++) if (!boxes[i].checked) allOn = false;
+  for (var j = 0; j < boxes.length; j++) boxes[j].checked = !allOn;
+}
+
+async function addPicked() {
+  var boxes = document.querySelectorAll(".pick");
+  var ids = [];
+  for (var i = 0; i < boxes.length; i++) if (boxes[i].checked) ids.push(boxes[i].value);
+  if (!ids.length) { toast("اختار مخدوم واحد على الأقل", "bad"); return; }
+  try {
+    var d = await api("app_meeting_add_people", { p_meeting: CUR_MEETING.meeting.id, p_ids: ids });
+    if (!d || d.ok !== true) { toast(errMsg(d), "bad"); return; }
+    closeModal();
+    toast("اتضافوا للاجتماع: " + d.added, "ok");
+    await viewMeetingDetail(CUR_MEETING.meeting.id);
+  } catch (e) { toast(e.message, "bad"); }
+}
+
+async function addNewToMeeting(ev) {
+  ev.preventDefault();
+  var name = document.getElementById("np_name").value.trim();
+  var phone = document.getElementById("np_phone").value.trim();
+  var group = document.getElementById("np_group").value.trim();
+  try {
+    var d = await api("app_add_person_to_meeting", {
+      p_meeting: CUR_MEETING.meeting.id, p_name: name, p_phone: phone, p_group: group
+    });
+    if (!d || d.ok !== true) { toast(errMsg(d), "bad"); return; }
+    toast("اتضاف: " + d.person.code, "ok");
+    await viewMeetingDetail(CUR_MEETING.meeting.id);
+    setTimeout(function () { personCard(d.person.id); }, 300);
+  } catch (e) { toast(e.message, "bad"); }
+}
+
+async function removeFromMeeting(personId) {
+  if (!CUR_MEETING) return;
+  if (!confirm("تشيل المخدوم ده من الاجتماع؟ حضوره في الاجتماع ده هيتشال كمان.")) return;
+  try {
+    var d = await api("app_meeting_remove_person", { p_meeting: CUR_MEETING.meeting.id, p_person: personId });
+    if (!d || d.ok !== true) { toast(errMsg(d), "bad"); return; }
+    toast("اتشال من الاجتماع", "ok");
+    await viewMeetingDetail(CUR_MEETING.meeting.id);
+  } catch (e) { toast(e.message, "bad"); }
 }
 
 async function toggleAtt(personId, present) {
@@ -13781,7 +13887,8 @@ async function submitCode(code) {
     showResult(box, "dup", "⚠ " + d.person.name, "مسجّل قبل كده · " + fmtTime(d.scanned_at));
     if (navigator.vibrate) navigator.vibrate([40, 60, 40]);
   } else {
-    showResult(box, "ok", "✓ " + d.person.name, (d.person.group_name || d.person.code) + " · " + SCAN.count + " حاضر");
+    showResult(box, "ok", "✓ " + d.person.name,
+      (d.added ? "اتضاف للاجتماع تلقائيًا · " : (d.person.group_name || d.person.code) + " · ") + SCAN.count + " حاضر");
     if (navigator.vibrate) navigator.vibrate(60);
   }
   try {
@@ -13876,6 +13983,7 @@ function parseHash() {
 }
 
 function render() {
+  window.__rendered = true;
   stopScan();
   closeModal();
   document.body.classList.remove("kiosk-mode");
@@ -13934,8 +14042,16 @@ document.addEventListener("visibilitychange", function () {
       /* سيبه يكمل، الصفحة هتوريه الخطأ */
     }
   }
-  render();
+  if (!window.__rendered) render();
 })();
+
+/* ================= تثبيت التطبيق على الشاشة (PWA) ================= */
+if ("serviceWorker" in navigator &&
+    (location.protocol === "https:" || location.hostname === "localhost" || location.hostname === "127.0.0.1")) {
+  window.addEventListener("load", function () {
+    navigator.serviceWorker.register("sw.js").catch(function () { });
+  });
+}
 
 </script>
 </body>
