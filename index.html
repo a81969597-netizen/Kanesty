@@ -12769,6 +12769,22 @@ function needAuth(role) {
 }
 
 /* ---------- icons (SVG عشان تظهر على كل الأجهزة) ---------- */
+function calIcon(px) {
+  return '<svg viewBox="0 0 24 24" width="' + px + '" height="' + px + '" fill="none" stroke="currentColor" ' +
+    'stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+    '<rect x="3.5" y="5" width="17" height="15.5" rx="2.5"/>' +
+    '<path d="M8 3v4M16 3v4M3.5 10h17"/>' +
+    "</svg>";
+}
+
+function mailIcon(px) {
+  return '<svg viewBox="0 0 24 24" width="' + px + '" height="' + px + '" fill="none" stroke="currentColor" ' +
+    'stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+    '<rect x="3" y="5.5" width="18" height="13" rx="2.5"/>' +
+    '<path d="m4 7.5 8 5.5 8-5.5"/>' +
+    "</svg>";
+}
+
 function churchIcon(px) {
   return '<svg viewBox="0 0 24 24" width="' + px + '" height="' + px + '" fill="none" stroke="currentColor" ' +
     'stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
@@ -12828,7 +12844,7 @@ function shell(active, body) {
       '<div class="who"><b>' + esc(S.church || "كنيستي") + "</b><span>" + esc(S.name || "") +
       (S.role === "admin" ? " · مسؤول" : " · خادم") + "</span></div>" +
       '<div class="act">' +
-        '<button class="iconbtn" onclick="go(\'#/scan\')">مسح</button>' +
+        '<button class="iconbtn" onclick="go(\'#/servant\')">مسح</button>' +
         '<button class="iconbtn" onclick="logout()">خروج</button>' +
       "</div></div></div>" +
     '<div class="wrap"><div class="tabs no-print">' + nav + "</div></div>" +
@@ -12893,15 +12909,12 @@ function viewLogin(admin) {
       '<div class="card">' +
         '<form id="loginform" onsubmit="doLogin(event)">' +
           '<label class="f" for="u">اسم المستخدم</label>' +
-          '<input class="input" id="u" autocomplete="username" autocapitalize="none" placeholder="admin" required>' +
+          '<input class="input" id="u" autocomplete="username" autocapitalize="none" required>' +
           '<label class="f" for="p">الباسورد</label>' +
           '<input class="input" id="p" type="password" autocomplete="current-password" placeholder="••••••••" required>' +
           '<div id="loginerr" class="hide" style="color:#dc2626;font-size:.85rem;margin-top:8px"></div>' +
           '<button class="btn primary block" id="loginbtn" style="margin-top:14px" type="submit">دخول</button>' +
         "</form>" +
-        '<p class="hint center" style="margin-top:12px">' +
-          (admin ? "حساب المسؤول الافتراضي: admin / admin1234" : "حساب الخادم التجريبي: user / user1234") +
-        "</p>" +
       "</div>" +
       '<p class="center" style="margin-top:14px"><a href="#/">رجوع</a></p>' +
     "</div>";
@@ -13175,7 +13188,7 @@ async function viewMeetings() {
       (MEETINGS.length ? MEETINGS.map(function (m) {
         var pct = m.people_total ? Math.round((m.attended / m.people_total) * 100) : 0;
         return '<div class="row" style="cursor:pointer" onclick="go(\'#/admin/meetings/' + m.id + '\')">' +
-          '<div class="avatar">📅</div>' +
+          '<div class="avatar" style="color:#0f6b52">' + calIcon(20) + "</div>" +
           '<div class="main"><b>' + esc(m.title) + "</b>" +
             "<span>" + esc(fmtDate(m.meeting_date)) + " · " + m.attended + "/" + m.people_total + " حاضر</span>" +
             '<div class="progress" style="max-width:220px"><i style="width:' + pct + '%"></i></div>' +
@@ -13241,10 +13254,12 @@ var CUR_MEETING = null;
 async function viewMeetingDetail(id) {
   if (!needAuth()) return;
   loading();
-  var d;
+  var d, reps = null;
   try { d = await api("app_meeting", { p_id: id }); } catch (e) { return fail(e); }
   if (!d || d.ok !== true) { return fail(errMsg(d)); }
   CUR_MEETING = d;
+  try { reps = await api("app_reports", { p_meeting: id }); } catch (e) { reps = null; }
+  window.__REPS = (reps && reps.reports) || [];
   var m = d.meeting, st = d.stats || {}, roster = d.roster || [];
   var pct = st.total ? Math.round((st.attended / st.total) * 100) : 0;
   var admin = S.role === "admin";
@@ -13284,9 +13299,42 @@ async function viewMeetingDetail(id) {
         : '<div class="empty">مفيش مخدومين في الاجتماع ده لسه.<br>' +
           (admin ? '<button class="btn primary sm" style="margin-top:10px" onclick="rosterPicker()">+ ضيف مخدومين</button>' : "") +
           "</div>") +
-    "</div>";
+    "</div>" +
+    reportsCard(reps, m);
 
   $app.innerHTML = shell("#/admin/meetings", body);
+}
+
+/* ---------- التقارير المرسلة من الخدام ---------- */
+
+function reportsCard(reps, m) {
+  var list = (reps && reps.reports) || [];
+  return '<div class="card"><h2>التقارير المرسلة <span class="chip">' + list.length + "</span></h2>" +
+    (list.length
+      ? '<div class="list">' + list.map(function (r) {
+          return '<div class="row">' +
+            '<div class="avatar" style="background:#f8efd9;color:#8a6d1f">' + mailIcon(20) + "</div>" +
+            '<div class="main"><b>' + esc(r.submitted_by_name || "خدام") + "</b><span>" +
+              "حاضر " + r.attended + " من " + r.total + " · غايب " + r.absent +
+              " · " + esc(fmtDate(r.created_at)) + " " + esc(fmtTime(r.created_at)) +
+            "</span></div>" +
+            '<button class="btn sm" onclick="shareReport(\'' + r.id + '\')">مشاركة</button>' +
+          "</div>";
+        }).join("") + "</div>"
+      : '<div class="empty">مفيش تقارير اتبعتت للاجتماع ده لسه.<br>الخدام يبعتوه من شاشة الماسح.</div>') +
+  "</div>";
+}
+
+function shareReport(id) {
+  var reps = (window.__REPS || []);
+  var r = null;
+  for (var i = 0; i < reps.length; i++) if (reps[i].id === id) r = reps[i];
+  if (!r) return;
+  var text = "تقرير حضور — " + (S.church || "") + "\n" +
+    r.title + " · " + fmtDate(r.meeting_date) + "\n" +
+    "الحاضر: " + r.attended + " من " + r.total + "\nالغايب: " + r.absent +
+    (r.present_names && r.present_names.length ? "\nالحاضرون: " + r.present_names.join("، ") : "");
+  window.open(waLink(text), "_blank");
 }
 
 /* ---------- إضافة مخدومين للاجتماع ---------- */
@@ -13677,24 +13725,31 @@ async function viewServant() {
   var body =
     '<div class="card" style="margin-top:12px">' +
       "<h2>أهلاً " + esc(S.name || "") + "</h2>" +
-      '<p class="muted">اختار الاجتماع وابدأ تمسح كروت المخدومين.</p>' +
+      '<p class="muted">اختار الاجتماع الأول، وبعد كده الكاميرا هتقبل اللي في قايمة الاجتماع ده بس.</p>' +
       (todayM
-        ? '<button class="btn primary block" style="margin-top:12px" onclick="go(\'#/scan?m=' + todayM.id + '\')">امسح حضور: ' + esc(todayM.title) + "</button>"
+        ? '<button class="btn primary block" style="margin-top:12px" onclick="go(\'#/scan?m=' + todayM.id + '\')">اجتماع النهاردة: ' + esc(todayM.title) + "</button>"
         : "") +
-      '<button class="btn block" style="margin-top:8px" onclick="go(\'#/kiosk' + (todayM ? "?m=" + todayM.id : "") + '\')">شاشة الكشك</button>' +
     "</div>" +
-    '<div class="card"><h2>الاجتماعات</h2><div class="list">' +
-      (ms.length ? ms.map(function (m) {
-        var pct = m.people_total ? Math.round((m.attended / m.people_total) * 100) : 0;
-        return '<div class="row">' +
-          '<div class="avatar">📅</div>' +
-          '<div class="main"><b>' + esc(m.title) + "</b><span>" + esc(fmtDate(m.meeting_date)) +
-            " · " + m.attended + "/" + m.people_total + "</span>" +
-            '<div class="progress" style="max-width:200px"><i style="width:' + pct + '%"></i></div></div>' +
-          '<button class="btn sm soft" onclick="go(\'#/scan?m=' + m.id + '\')">مسح</button>' +
-        "</div>";
-      }).join("") : '<div class="empty">مفيش اجتماعات لسه</div>') +
-    "</div></div>";
+
+    '<div class="card"><h2>الاجتماعات</h2>' +
+      (ms.length
+        ? '<div class="list">' + ms.map(function (m) {
+            var pct = m.people_total ? Math.round((m.attended / m.people_total) * 100) : 0;
+            return '<div class="row" style="cursor:pointer" onclick="go(\'#/scan?m=' + m.id + '\')">' +
+              '<div class="avatar">' + esc(String(m.meeting_date).slice(8, 10)) + "</div>" +
+              '<div class="main"><b>' + esc(m.title) + "</b><span>" + esc(fmtDate(m.meeting_date)) +
+                " · " + m.attended + " من " + m.people_total + " حاضر</span>" +
+                '<div class="progress" style="max-width:200px"><i style="width:' + pct + '%"></i></div></div>' +
+              '<button class="btn sm soft" onclick="event.stopPropagation();go(\'#/scan?m=' + m.id + '\')">امسح</button>' +
+            "</div>";
+          }).join("") + "</div>"
+        : '<div class="empty">مفيش اجتماعات لسه. المسؤول يعمل اجتماع الأول.</div>') +
+    "</div>" +
+
+    '<div class="card"><h2>شاشة الكشك</h2>' +
+      '<p class="muted" style="font-size:.86rem">شاشة تفضل مفتوحة والناس تمسح لوحدها.</p>' +
+      '<button class="btn block" style="margin-top:8px" onclick="go(\'#/kiosk\')">افتح الكشك</button>' +
+    "</div>";
 
   $app.innerHTML = shell("#/servant", body);
 }
@@ -13719,36 +13774,32 @@ function stopScan() {
 async function viewScan(qs) {
   if (!needAuth()) return;
   var params = new URLSearchParams(qs || "");
-  var mid = params.get("m") || SCAN.meeting || "";
+  var mid = params.get("m") || "";
+  if (!mid) { go("#/servant"); return; }
+
   loading();
-  var d, rec;
+  var det, rec;
   try {
-    d = await api("app_meetings");
-    var ms = d.meetings || [];
-    if (!mid) {
-      var today = todayISO();
-      for (var i = 0; i < ms.length; i++) {
-        if (String(ms[i].meeting_date).slice(0, 10) === today) { mid = ms[i].id; break; }
-      }
-      if (!mid && ms.length) mid = ms[0].id;
-    }
-    SCAN.meeting = mid;
-    if (mid) {
-      var det = await api("app_meeting", { p_id: mid });
-      if (det && det.ok) { SCAN.title = det.meeting.title; SCAN.count = det.stats.attended; SCAN.total = det.stats.total; }
-      rec = await api("app_scan_recent", { p_meeting: mid });
-    }
+    det = await api("app_meeting", { p_id: mid });
+    if (!det || det.ok !== true) { toast("الاجتماع مش موجود", "bad"); go("#/servant"); return; }
+    rec = await api("app_scan_recent", { p_meeting: mid });
   } catch (e) { return fail(e); }
 
-  var ms2 = (d && d.meetings) || [];
+  SCAN.meeting = mid;
+  SCAN.title = det.meeting.title;
+  SCAN.count = det.stats.attended;
+  SCAN.total = det.stats.total;
+
   var body =
-    '<div class="card tight" style="margin-top:10px">' +
-      '<select class="input" onchange="go(\'#/scan?m=\'+this.value)">' +
-        (ms2.length ? ms2.map(function (m) {
-          return '<option value="' + m.id + '"' + (m.id === mid ? " selected" : "") + ">" +
-            esc(shortDate(m.meeting_date)) + " — " + esc(m.title) + "</option>";
-        }).join("") : '<option value="">مفيش اجتماعات</option>') +
-      "</select>" +
+    '<div class="card tight" style="margin-top:10px;border-color:#c9dcd2;background:#f2f8f5">' +
+      '<div style="display:flex;align-items:center;gap:10px">' +
+        '<div class="avatar" style="background:#dcece4;color:#0f6b52">' + calIcon(20) + "</div>" +
+        '<div style="flex:1;min-width:0">' +
+          '<div style="font-weight:800;font-size:1rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + esc(det.meeting.title) + "</div>" +
+          '<div class="muted" style="font-size:.8rem">' + esc(fmtDate(det.meeting.meeting_date)) + " · " + det.stats.total + " في القايمة</div>" +
+        "</div>" +
+        '<button class="btn sm" onclick="go(\'#/servant\')">تغيير</button>' +
+      "</div>" +
     "</div>" +
 
     '<div class="card tight">' +
@@ -13772,11 +13823,66 @@ async function viewScan(qs) {
       "</form>" +
     "</div>" +
 
+    '<div class="card tight">' +
+      '<button class="btn ok block" onclick="sendReport()">إرسال تقارير الاجتماع</button>' +
+      '<p class="hint" style="margin-top:6px">بيتحفظ التقرير للمسؤول، وبيجهزلك نص جاهز تبعته على واتساب.</p>' +
+    "</div>" +
+
     '<div class="card tight"><h3 style="margin-bottom:6px">آخر المسحات</h3>' +
       '<div class="list" id="recentbox">' + recentHtml(rec) + "</div></div>";
 
   $app.innerHTML = shell("#/scan", body);
-  if (mid) startCamera();
+  startCamera();
+}
+
+/* ---------- إرسال التقرير ---------- */
+
+async function sendReport() {
+  if (!SCAN.meeting) { toast("اختار اجتماع الأول", "bad"); return; }
+  var d;
+  try { d = await api("app_submit_report", { p_meeting: SCAN.meeting }); }
+  catch (e) { return toast(e.message, "bad"); }
+  if (!d || d.ok !== true) { toast(errMsg(d), "bad"); return; }
+
+  var r = d.report;
+  var lines = [];
+  lines.push("تقرير حضور — " + (d.church_name || S.church || ""));
+  lines.push(r.title + " · " + fmtDate(r.meeting_date));
+  lines.push("الحاضر: " + r.attended + " من " + r.total +
+    (r.total ? " (" + Math.round(r.attended / r.total * 100) + "%)" : ""));
+  lines.push("الغايب: " + r.absent);
+  if (r.present_names && r.present_names.length) lines.push("الحاضرون: " + r.present_names.join("، "));
+  if (r.absent_names && r.absent_names.length) lines.push("الغائبون: " + r.absent_names.join("، "));
+  lines.push("أرسله: " + (r.submitted_by_name || S.name || "") + " · " + fmtTime(r.created_at));
+  var text = lines.join("\n");
+
+  modal(
+    '<h2>التقرير اتحفظ</h2>' +
+    '<p class="hint">المسؤول هيشوفه في صفحة الاجتماع. وده النص الجاهز للواتساب:</p>' +
+    '<textarea class="input" id="reporttext" rows="8" style="font-size:.85rem">' + esc(text) + "</textarea>" +
+    '<div class="btnrow" style="margin-top:12px">' +
+      '<a class="btn ok block" id="washare" href="' + waLink(text) + '" target="_blank" rel="noopener">إرسال على واتساب</a>' +
+      '<button class="btn" onclick="copyReport()">نسخ النص</button>' +
+      '<button class="btn" onclick="closeModal()">تمام</button>' +
+    "</div>"
+  );
+}
+
+function waLink(text) {
+  return "https://wa.me/?text=" + encodeURIComponent(text);
+}
+
+function copyReport() {
+  var t = document.getElementById("reporttext");
+  if (!t) return;
+  t.select();
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(t.value).then(function () { toast("تم النسخ", "ok"); },
+      function () { document.execCommand("copy"); toast("تم النسخ", "ok"); });
+  } else {
+    document.execCommand("copy");
+    toast("تم النسخ", "ok");
+  }
 }
 
 function recentHtml(rec) {
@@ -13875,6 +13981,11 @@ async function submitCode(code) {
     return;
   }
   if (!d || d.ok !== true) {
+    if (d && d.error === "not_in_meeting") {
+      showResult(box, "bad", "✕ " + ((d.person && d.person.name) || ""), "مش في قايمة «" + (d.meeting || "") + "»");
+      if (navigator.vibrate) navigator.vibrate([80, 60, 80]);
+      return;
+    }
     var msgs = { not_found: "الكود مش معروف", inactive: "المخدوم موقوف", empty: "كود فاضي", no_meeting: "مفيش اجتماع" };
     showResult(box, "bad", "✕", msgs[d && d.error] || "مشكلة");
     if (navigator.vibrate) navigator.vibrate(120);
