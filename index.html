@@ -12769,6 +12769,15 @@ function needAuth(role) {
 }
 
 /* ---------- icons (SVG عشان تظهر على كل الأجهزة) ---------- */
+function peopleIcon(px) {
+  return '<svg viewBox="0 0 24 24" width="' + px + '" height="' + px + '" fill="none" stroke="currentColor" ' +
+    'stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+    '<circle cx="9" cy="8" r="3.2"/>' +
+    '<path d="M3.2 20c0-3.2 2.6-5.4 5.8-5.4s5.8 2.2 5.8 5.4"/>' +
+    '<path d="M16.4 5.2a3 3 0 0 1 0 5.6M17.6 14.9c2 .6 3.4 2.4 3.4 5.1"/>' +
+    "</svg>";
+}
+
 function calIcon(px) {
   return '<svg viewBox="0 0 24 24" width="' + px + '" height="' + px + '" fill="none" stroke="currentColor" ' +
     'stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
@@ -12833,7 +12842,8 @@ function closeModal() {
 function shell(active, body) {
   var tabs = S.role === "admin"
     ? [["#/admin", "لوحة التحكم"], ["#/admin/people", "المخدومين"], ["#/admin/meetings", "الاجتماعات"],
-       ["#/admin/reports", "التقارير"], ["#/admin/cards", "كروت QR"], ["#/admin/settings", "الإعدادات"]]
+       ["#/admin/days", "سجل الأيام"], ["#/admin/reports", "التقارير"],
+       ["#/admin/cards", "كروت QR"], ["#/admin/settings", "الإعدادات"]]
     : [["#/servant", "الاجتماعات"], ["#/admin/people", "المخدومين"]];
   var nav = tabs.map(function (t) {
     var on = (t[0] === active) || (active.indexOf(t[0] + "/") === 0 && t[0] !== "#/admin");
@@ -12978,8 +12988,7 @@ async function viewAdmin() {
     '<div class="card">' +
       "<h2>آخر اجتماع</h2>" +
       (last
-        ? '<p><b style="font-size:1.05rem">' + esc(last.title) + "</b><br>" +
-          '<small>' + esc(fmtDate(last.meeting_date)) + "</small></p>" +
+        ? '<p><b style="font-size:1.05rem">' + esc(last.title) + "</b></p>" +
           '<div style="display:flex;justify-content:space-between;font-size:.85rem;margin-top:6px">' +
             "<span>" + last.attended + " من " + (last.total || 0) + " حاضر</span><span>" + lastPct + "%</span></div>" +
           '<div class="progress"><i style="width:' + lastPct + '%"></i></div>' +
@@ -13188,9 +13197,9 @@ async function viewMeetings() {
       (MEETINGS.length ? MEETINGS.map(function (m) {
         var pct = m.people_total ? Math.round((m.attended / m.people_total) * 100) : 0;
         return '<div class="row" style="cursor:pointer" onclick="go(\'#/admin/meetings/' + m.id + '\')">' +
-          '<div class="avatar" style="color:#0f6b52">' + calIcon(20) + "</div>" +
+          '<div class="avatar" style="color:#0f6b52">' + peopleIcon(20) + "</div>" +
           '<div class="main"><b>' + esc(m.title) + "</b>" +
-            "<span>" + esc(fmtDate(m.meeting_date)) + " · " + m.attended + "/" + m.people_total + " حاضر</span>" +
+            "<span>" + m.attended + " من " + m.people_total + " حاضر</span>" +
             '<div class="progress" style="max-width:220px"><i style="width:' + pct + '%"></i></div>' +
           "</div>" +
           '<button class="btn sm soft" onclick="event.stopPropagation();go(\'#/scan?m=' + m.id + '\')">مسح</button>' +
@@ -13209,8 +13218,6 @@ function meetingForm(id) {
     '<form onsubmit="saveMeeting(event,' + (m ? "'" + m.id + "'" : "null") + ')">' +
       '<label class="f" for="mf_title">اسم الاجتماع</label>' +
       '<input class="input" id="mf_title" required value="' + esc(m ? m.title : "") + '" placeholder="اجتماع الشباب">' +
-      '<label class="f" for="mf_date">التاريخ</label>' +
-      '<input class="input" id="mf_date" type="date" value="' + esc(m ? String(m.meeting_date).slice(0, 10) : todayISO()) + '">' +
       '<label class="f" for="mf_notes">ملاحظات (اختياري)</label>' +
       '<textarea class="input" id="mf_notes" rows="2">' + esc(m ? m.notes || "" : "") + "</textarea>" +
       '<div class="btnrow" style="margin-top:16px">' +
@@ -13225,10 +13232,9 @@ function meetingForm(id) {
 async function saveMeeting(ev, id) {
   ev.preventDefault();
   var title = document.getElementById("mf_title").value.trim();
-  var date = document.getElementById("mf_date").value || todayISO();
   var notes = document.getElementById("mf_notes").value.trim();
   try {
-    var d = await api("app_save_meeting", { p_id: id || null, p_title: title, p_date: date, p_notes: notes });
+    var d = await api("app_save_meeting", { p_id: id || null, p_title: title, p_notes: notes });
     if (!d || d.ok !== true) { toast(errMsg(d), "bad"); return; }
     closeModal();
     toast("تم الحفظ", "ok");
@@ -13251,11 +13257,15 @@ async function deleteMeeting(id) {
 
 var CUR_MEETING = null;
 
-async function viewMeetingDetail(id) {
+async function viewMeetingDetail(id, qs) {
   if (!needAuth()) return;
   loading();
+  var day = "";
+  if (qs) { var q = new URLSearchParams(qs); day = q.get("s") || ""; }
+  var args = { p_id: id };
+  if (day) args.p_session = day;
   var d, reps = null;
-  try { d = await api("app_meeting", { p_id: id }); } catch (e) { return fail(e); }
+  try { d = await api("app_meeting", args); } catch (e) { return fail(e); }
   if (!d || d.ok !== true) { return fail(errMsg(d)); }
   CUR_MEETING = d;
   try { reps = await api("app_reports", { p_meeting: id }); } catch (e) { reps = null; }
@@ -13267,9 +13277,10 @@ async function viewMeetingDetail(id) {
   var body =
     '<div class="card">' +
       '<h2>' + esc(m.title) + (admin ? '<button class="btn sm" onclick="meetingForm(\'' + m.id + '\')">تعديل</button>' : "") + "</h2>" +
-      '<p class="muted">' + esc(fmtDate(m.meeting_date)) + (m.notes ? " · " + esc(m.notes) : "") + "</p>" +
+      (m.notes ? '<p class="muted">' + esc(m.notes) + "</p>" : "") +
+      sessionPicker(d) +
       '<div style="display:flex;justify-content:space-between;font-size:.9rem;margin-top:8px">' +
-        "<span><b>" + st.attended + "</b> حاضر · " + st.absent + " غايب من " + st.total + "</span><span>" + pct + "%</span></div>" +
+        "<span><b>" + st.attended + " من " + st.total + "</b> حاضر · " + st.absent + " غايب</span><span>" + pct + "%</span></div>" +
       '<div class="progress"><i style="width:' + pct + '%"></i></div>' +
       '<div class="btnrow" style="margin-top:12px">' +
         (admin ? '<button class="btn primary" onclick="rosterPicker()">+ ضيف مخدومين للاجتماع</button>' : "") +
@@ -13316,7 +13327,8 @@ function reportsCard(reps, m) {
             '<div class="avatar" style="background:#f8efd9;color:#8a6d1f">' + mailIcon(20) + "</div>" +
             '<div class="main"><b>' + esc(r.submitted_by_name || "خدام") + "</b><span>" +
               "حاضر " + r.attended + " من " + r.total + " · غايب " + r.absent +
-              " · " + esc(fmtDate(r.created_at)) + " " + esc(fmtTime(r.created_at)) +
+              " · جلسة " + esc(fmtDate(r.session_date)) +
+              " · اتبعت " + esc(fmtTime(r.created_at)) +
             "</span></div>" +
             '<button class="btn sm" onclick="shareReport(\'' + r.id + '\')">مشاركة</button>' +
           "</div>";
@@ -13330,11 +13342,92 @@ function shareReport(id) {
   var r = null;
   for (var i = 0; i < reps.length; i++) if (reps[i].id === id) r = reps[i];
   if (!r) return;
-  var text = "تقرير حضور — " + (S.church || "") + "\n" +
-    r.title + " · " + fmtDate(r.meeting_date) + "\n" +
-    "الحاضر: " + r.attended + " من " + r.total + "\nالغايب: " + r.absent +
-    (r.present_names && r.present_names.length ? "\nالحاضرون: " + r.present_names.join("، ") : "");
-  window.open(waLink(text), "_blank");
+  window.open(waLink(reportWaText(r)), "_blank");
+}
+
+function reportWaText(r) {
+  var lines = ["تقرير حضور — " + (S.church || ""), r.title,
+    fmtDate(r.session_date || r.created_at) + " · " + fmtTime(r.created_at),
+    "الحاضر: " + r.attended + " من " + r.total,
+    "الغايب: " + r.absent];
+  if (r.present_names && r.present_names.length) lines.push("الحاضرون: " + r.present_names.join("، "));
+  if (r.absent_names && r.absent_names.length) lines.push("الغائبون: " + r.absent_names.join("، "));
+  return lines.join("\n");
+}
+
+/* ---------- سجل الأيام ---------- */
+
+async function viewDays() {
+  if (!needAuth()) return;
+  if (S.role !== "admin") { go("#/servant"); return; }
+  loading();
+  var d;
+  try { d = await api("app_days"); } catch (e) { return fail(e); }
+  if (!d || d.ok !== true) { return fail(errMsg(d)); }
+  var days = d.days || [];
+  var body =
+    '<div class="card" style="margin-top:12px"><h2>سجل الأيام</h2>' +
+      '<p class="muted">كل يوم بيتحفظ لوحده: حضوره وتقاريره. اضغط على اليوم تشوف تفاصيله.</p>' +
+    "</div>" +
+    '<div class="card tight">' +
+      (days.length
+        ? '<div class="list">' + days.map(function (x) {
+            var t = String(x.day).slice(0, 10);
+            var isToday = t === todayISO();
+            return '<div class="row" style="cursor:pointer" onclick="go(\'#/admin/days/' + t + '\')">' +
+              '<div class="avatar" style="color:#0f6b52;background:#dcece4">' + esc(t.slice(8, 10)) + "</div>" +
+              '<div class="main"><b>' + esc(fmtDate(t)) + "</b>" +
+                "<span>" + (isToday ? "النهاردة · " : "") + x.attended + " حاضر · " +
+                x.meetings + " اجتماع · " + x.reports + " تقرير</span></div>" +
+              '<button class="btn sm soft" onclick="event.stopPropagation();go(\'#/admin/days/' + t + '\')">افتح</button>' +
+            "</div>";
+          }).join("") + "</div>"
+        : '<div class="empty">لسه مفيش أيام فيها حضور.</div>') +
+    "</div>";
+  $app.innerHTML = shell("#/admin/days", body);
+}
+
+async function viewDay(day) {
+  if (!needAuth()) return;
+  if (S.role !== "admin") { go("#/servant"); return; }
+  loading();
+  var d;
+  try { d = await api("app_days", { p_day: day }); } catch (e) { return fail(e); }
+  if (!d || d.ok !== true) { return fail(errMsg(d)); }
+  var ms = d.meetings || [], reps = d.reports || [];
+  window.__REPS = reps;
+  var body =
+    '<div class="card" style="margin-top:12px">' +
+      "<h2>" + esc(fmtDate(day)) + "</h2>" +
+      '<p class="muted">' + (String(day) === todayISO() ? "النهاردة" : "يوم محفوظ") +
+        " · " + ms.length + " اجتماع · " + reps.length + " تقرير</p>" +
+      '<button class="btn sm" style="margin-top:8px" onclick="go(\'#/admin/days\')">كل الأيام</button>' +
+    "</div>" +
+    '<div class="card"><h2>الاجتماعات</h2>' +
+      (ms.length
+        ? '<div class="list">' + ms.map(function (x) {
+            return '<div class="row" style="cursor:pointer" onclick="go(\'#/admin/meetings/' + x.id + '?s=' + day + '\')">' +
+              '<div class="avatar" style="color:#0f6b52">' + peopleIcon(20) + "</div>" +
+              '<div class="main"><b>' + esc(x.title) + "</b><span>" + x.attended + " من " + x.total + " حاضر</span></div>" +
+              '<button class="btn sm soft" onclick="event.stopPropagation();go(\'#/admin/meetings/' + x.id + '?s=' + day + '\')">افتح</button>' +
+            "</div>";
+          }).join("") + "</div>"
+        : '<div class="empty">مفيش حضور مسجّل في اليوم ده.</div>') +
+    "</div>" +
+    '<div class="card"><h2>التقارير المرسلة <span class="chip">' + reps.length + "</span></h2>" +
+      (reps.length
+        ? '<div class="list">' + reps.map(function (r) {
+            return '<div class="row">' +
+              '<div class="avatar" style="background:#f8efd9;color:#8a6d1f">' + mailIcon(20) + "</div>" +
+              '<div class="main"><b>' + esc(r.submitted_by_name || "خدام") + " · " + esc(r.title) + "</b><span>" +
+                "حاضر " + r.attended + " من " + r.total + " · غايب " + r.absent +
+                " · اتبعت " + esc(fmtTime(r.created_at)) + "</span></div>" +
+              '<button class="btn sm" onclick="shareReport(\'' + r.id + '\')">مشاركة</button>' +
+            "</div>";
+          }).join("") + "</div>"
+        : '<div class="empty">مفيش تقارير اتبعتت في اليوم ده.</div>') +
+    "</div>";
+  $app.innerHTML = shell("#/admin/days", body);
 }
 
 /* ---------- إضافة مخدومين للاجتماع ---------- */
@@ -13430,13 +13523,47 @@ async function removeFromMeeting(personId) {
   } catch (e) { toast(e.message, "bad"); }
 }
 
+function meetingDayQ() {
+  if (!CUR_MEETING || !CUR_MEETING.session_date) return "";
+  var t = String(CUR_MEETING.session_date).slice(0, 10);
+  return t === todayISO() ? "" : "s=" + t;
+}
+
+function sessionPicker(d) {
+  var sess = d.sessions || [];
+  var cur = String(d.session_date || "").slice(0, 10);
+  var isToday = cur === todayISO();
+  var opts = '<option value="">النهاردة' + (isToday ? " · بتشوفها دلوقتي" : "") + "</option>";
+  for (var i = 0; i < sess.length; i++) {
+    var t = String(sess[i].session_date).slice(0, 10);
+    if (t === todayISO()) continue;
+    opts += '<option value="' + t + '"' + (t === cur ? " selected" : "") + ">" +
+      esc(fmtDate(t)) + " · " + sess[i].attended + " حاضر</option>";
+  }
+  if (sess.length === 0) return "";
+  return '<div style="margin-top:10px">' +
+    '<label class="f">جلسة يوم</label>' +
+    '<select class="input" onchange="pickSession(this.value)">' + opts + "</select>" +
+    (!isToday ? '<p class="hint" style="margin-top:6px">بتشوف جلسة ' + esc(fmtDate(cur)) + ". أي تعديل هنا بيخص اليوم ده بس.</p>" : "") +
+  "</div>";
+}
+
+function pickSession(v) {
+  if (!CUR_MEETING) return;
+  go("#/admin/meetings/" + CUR_MEETING.meeting.id + (v ? "?s=" + v : ""));
+}
+
 async function toggleAtt(personId, present) {
   if (!CUR_MEETING) return;
+  var args = { p_meeting: CUR_MEETING.meeting.id, p_person: personId, p_present: present };
+  if (CUR_MEETING.session_date && String(CUR_MEETING.session_date).slice(0, 10) !== todayISO()) {
+    args.p_session = String(CUR_MEETING.session_date).slice(0, 10);
+  }
   try {
-    var d = await api("app_set_attendance", { p_meeting: CUR_MEETING.meeting.id, p_person: personId, p_present: present });
+    var d = await api("app_set_attendance", args);
     if (!d || d.ok !== true) { toast(errMsg(d), "bad"); return; }
     toast(present ? "تم التحضير" : "تم الإلغاء", "ok");
-    await viewMeetingDetail(CUR_MEETING.meeting.id);
+    await viewMeetingDetail(CUR_MEETING.meeting.id, meetingDayQ());
   } catch (e) { toast(e.message, "bad"); }
 }
 
@@ -13508,7 +13635,7 @@ function renderReport() {
           '<option value="">كل الاجتماعات</option>' +
           REPORT_MEETINGS.map(function (x) {
             return '<option value="' + x.id + '"' + (REPORT_FILTER.m === x.id ? " selected" : "") + ">" +
-              esc(shortDate(x.meeting_date)) + " — " + esc(x.title) + "</option>";
+              esc(x.title) + "</option>";
           }).join("") +
         "</select></div>" +
         '<div><label class="f">الفترة</label><select class="input" id="rf_p" onchange="applyReport()">' +
@@ -13534,8 +13661,8 @@ function renderReport() {
 
     '<div class="card">' +
       "<h2>سجل الحضور" + (m ? " — " + esc(m.title) : "") + "</h2>" +
-      (m ? '<p class="muted" style="font-size:.85rem">' + esc(fmtDate(m.meeting_date)) +
-        " · " + m.attended + " حاضر من " + m.total + " · " + (m.total - m.attended) + " غايب</p>" : "") +
+      (m ? '<p class="muted" style="font-size:.85rem">' + m.attended + " حاضر من " + m.total +
+        " · " + (m.total - m.attended) + " غايب</p>" : "") +
       '<div class="scrollx"><table class="rep"><thead><tr>' +
         "<th>#</th><th>الاسم</th><th>الكود</th><th>الأسرة</th>" +
         (m ? "" : "<th>الاجتماع</th>") +
@@ -13545,7 +13672,7 @@ function renderReport() {
         return "<tr><td>" + (i + 1) + "</td><td>" + esc(r.name) + "</td><td>" + esc(r.code) +
           "</td><td>" + esc(r.group_name || "-") + "</td>" +
           (m ? "" : "<td>" + esc(r.title) + "</td>") +
-          "<td>" + esc(shortDate(r.meeting_date)) + "</td><td>" +
+          "<td>" + esc(shortDate(r.session_date)) + "</td><td>" +
           esc(fmtTime(r.scanned_at)) + (r.method === "manual" ? " (يدوي)" : "") + "</td></tr>";
       }).join("") : '<tr><td colspan="' + (m ? 6 : 7) + '" class="empty">مفيش حضور في الفترة دي</td></tr>') +
       "</tbody></table></div>" +
@@ -13574,7 +13701,7 @@ function copySummary() {
   var lines = [];
   lines.push("تقرير حضور — " + (S.church || ""));
   if (m) {
-    lines.push(m.title + " — " + fmtDate(m.meeting_date));
+    lines.push(m.title);
     lines.push("الحاضر: " + m.attended + " من " + m.total + " (" + (m.total ? Math.round(m.attended / m.total * 100) : 0) + "%)");
     lines.push("الغايب: " + (m.total - m.attended));
     var absent = (REPORT.rows || []).length; // placeholder to keep shape
@@ -13599,7 +13726,7 @@ async function exportCSV(meetingId) {
   var rows = rep.rows || [];
   var csv = "\uFEFF" + "الاسم,الكود,الأسرة,الاجتماع,التاريخ,الوقت,الطريقة\n";
   rows.forEach(function (r) {
-    csv += [r.name, r.code, r.group_name || "", r.title, String(r.meeting_date).slice(0, 10),
+    csv += [r.name, r.code, r.group_name || "", r.title, String(r.session_date || "").slice(0, 10),
       fmtTime(r.scanned_at), r.method === "manual" ? "يدوي" : "QR"]
       .map(function (v) { return '"' + String(v).replace(/"/g, '""') + '"'; }).join(",") + "\n";
   });
@@ -13718,17 +13845,11 @@ async function viewServant() {
   var d;
   try { d = await api("app_meetings"); } catch (e) { return fail(e); }
   var ms = d.meetings || [];
-  var today = todayISO();
-  var todayM = null;
-  for (var i = 0; i < ms.length; i++) if (String(ms[i].meeting_date).slice(0, 10) === today) { todayM = ms[i]; break; }
 
   var body =
     '<div class="card" style="margin-top:12px">' +
       "<h2>أهلاً " + esc(S.name || "") + "</h2>" +
       '<p class="muted">اختار الاجتماع الأول، وبعد كده الكاميرا هتقبل اللي في قايمة الاجتماع ده بس.</p>' +
-      (todayM
-        ? '<button class="btn primary block" style="margin-top:12px" onclick="go(\'#/scan?m=' + todayM.id + '\')">اجتماع النهاردة: ' + esc(todayM.title) + "</button>"
-        : "") +
     "</div>" +
 
     '<div class="card"><h2>الاجتماعات</h2>' +
@@ -13736,9 +13857,9 @@ async function viewServant() {
         ? '<div class="list">' + ms.map(function (m) {
             var pct = m.people_total ? Math.round((m.attended / m.people_total) * 100) : 0;
             return '<div class="row" style="cursor:pointer" onclick="go(\'#/scan?m=' + m.id + '\')">' +
-              '<div class="avatar">' + esc(String(m.meeting_date).slice(8, 10)) + "</div>" +
-              '<div class="main"><b>' + esc(m.title) + "</b><span>" + esc(fmtDate(m.meeting_date)) +
-                " · " + m.attended + " من " + m.people_total + " حاضر</span>" +
+              '<div class="avatar" style="color:#0f6b52">' + peopleIcon(20) + "</div>" +
+              '<div class="main"><b>' + esc(m.title) + "</b><span>" +
+                m.attended + " من " + m.people_total + " حاضر</span>" +
                 '<div class="progress" style="max-width:200px"><i style="width:' + pct + '%"></i></div></div>' +
               '<button class="btn sm soft" onclick="event.stopPropagation();go(\'#/scan?m=' + m.id + '\')">امسح</button>' +
             "</div>";
@@ -13796,7 +13917,7 @@ async function viewScan(qs) {
         '<div class="avatar" style="background:#dcece4;color:#0f6b52">' + calIcon(20) + "</div>" +
         '<div style="flex:1;min-width:0">' +
           '<div style="font-weight:800;font-size:1rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + esc(det.meeting.title) + "</div>" +
-          '<div class="muted" style="font-size:.8rem">' + esc(fmtDate(det.meeting.meeting_date)) + " · " + det.stats.total + " في القايمة</div>" +
+          '<div class="muted" style="font-size:.8rem">' + det.stats.total + " في قايمة الاجتماع</div>" +
         "</div>" +
         '<button class="btn sm" onclick="go(\'#/servant\')">تغيير</button>' +
       "</div>" +
@@ -13847,13 +13968,14 @@ async function sendReport() {
   var r = d.report;
   var lines = [];
   lines.push("تقرير حضور — " + (d.church_name || S.church || ""));
-  lines.push(r.title + " · " + fmtDate(r.meeting_date));
+  lines.push(r.title);
+  lines.push(fmtDate(r.session_date || r.created_at) + " · " + fmtTime(r.created_at));
   lines.push("الحاضر: " + r.attended + " من " + r.total +
     (r.total ? " (" + Math.round(r.attended / r.total * 100) + "%)" : ""));
   lines.push("الغايب: " + r.absent);
   if (r.present_names && r.present_names.length) lines.push("الحاضرون: " + r.present_names.join("، "));
   if (r.absent_names && r.absent_names.length) lines.push("الغائبون: " + r.absent_names.join("، "));
-  lines.push("أرسله: " + (r.submitted_by_name || S.name || "") + " · " + fmtTime(r.created_at));
+  lines.push("أرسله: " + (r.submitted_by_name || S.name || ""));
   var text = lines.join("\n");
 
   modal(
@@ -14033,13 +14155,7 @@ async function viewKiosk(qs) {
   var d;
   try { d = await api("app_meetings"); } catch (e) { return fail(e); }
   var ms = d.meetings || [];
-  if (!mid) {
-    var today = todayISO();
-    for (var i = 0; i < ms.length; i++) {
-      if (String(ms[i].meeting_date).slice(0, 10) === today) { mid = ms[i].id; break; }
-    }
-    if (!mid && ms.length) mid = ms[0].id;
-  }
+  if (!mid && ms.length) mid = ms[0].id;
   if (!mid) {
     document.body.classList.remove("kiosk-mode");
     return fail("مفيش اجتماعات. اعمل اجتماع الأول من لوحة التحكم.");
@@ -14108,7 +14224,9 @@ function render() {
   if (path === "/admin") return viewAdmin();
   if (path === "/admin/people") return viewPeople();
   if (path === "/admin/meetings") return viewMeetings();
-  if ((m = path.match(/^\/admin\/meetings\/([0-9a-fA-F-]{36})$/))) return viewMeetingDetail(m[1]);
+  if ((m = path.match(/^\/admin\/meetings\/([0-9a-fA-F-]{36})$/))) return viewMeetingDetail(m[1], p.qs);
+  if ((m = path.match(/^\/admin\/days\/(\d{4}-\d{2}-\d{2})$/))) return viewDay(m[1]);
+  if (path === "/admin/days") return viewDays();
   if (path === "/admin/reports") return viewReports(p.qs);
   if (path === "/admin/cards") return viewCards();
   if (path === "/admin/settings") return viewSettings();
