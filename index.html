@@ -12821,6 +12821,27 @@ function qrSvg(text, px) {
     '<path d="' + d + '" fill="#000000"/></svg>';
 }
 
+/* ---------- نص التقرير ---------- */
+/* نص واحد للتقرير بيتستخدم في المودال وفي واتساب وفي مشاركة المسؤول */
+function reportLines(r, opts) {
+  opts = opts || {};
+  var lines = [];
+  lines.push("تقرير حضور — " + (opts.church || S.church || ""));
+  lines.push(r.title);
+  lines.push(fmtDate(r.session_date || r.created_at) + " · " + fmtTime(r.created_at));
+  lines.push("الحاضر: " + r.attended + " من " + r.total +
+    (opts.pct === false || !r.total ? "" : " (" + Math.round(r.attended / r.total * 100) + "%)"));
+  lines.push("الغايب: " + r.absent);
+  var present = r.present_names || [];
+  var absent = r.absent_names || [];
+  lines.push("الحاضرون: " + (present.length ? present.join("، ") : "مفيش حد حاضر"));
+  lines.push("الغائبون: " + (absent.length
+    ? absent.map(function (n) { return n + " (غايب)"; }).join("، ")
+    : (r.absent > 0 ? r.absent + " (الأسامي مش محفوظة في التقرير ده)" : "مفيش غايب")));
+  if (opts.sender) lines.push("أرسله: " + opts.sender);
+  return lines;
+}
+
 /* ---------- modal ---------- */
 function modal(html) {
   closeModal();
@@ -13337,22 +13358,43 @@ function reportsCard(reps, m) {
   "</div>";
 }
 
-function shareReport(id) {
+async function shareReport(id) {
   var reps = (window.__REPS || []);
   var r = null;
   for (var i = 0; i < reps.length; i++) if (reps[i].id === id) r = reps[i];
   if (!r) return;
-  window.open(waLink(reportWaText(r)), "_blank");
+  var rr = r;
+  /* لو التقرير المحفوظ مش راجع أسامي الغايبين، بنجيبهم من قايمة الاجتماع في اليوم ده */
+  if (!(r.absent_names && r.absent_names.length) && r.absent > 0) {
+    try {
+      var d = await api("app_meeting", {
+        p_id: r.meeting_id, p_session: String(r.session_date || "").slice(0, 10)
+      });
+      if (d && d.ok === true && d.roster && d.roster.length) {
+        rr = {
+          title: r.title, session_date: r.session_date, created_at: r.created_at,
+          attended: r.attended, total: r.total, absent: r.absent,
+          present_names: d.roster.filter(function (x) { return x.attended; }).map(function (x) { return x.name; }),
+          absent_names: d.roster.filter(function (x) { return !x.attended; }).map(function (x) { return x.name; })
+        };
+      }
+    } catch (e) { }
+  }
+  var text = reportWaText(rr);
+  modal(
+    '<h2>مشاركة التقرير</h2>' +
+    '<p class="hint">ده نص التقرير اللي اتحفظ. ابعته زي ما هو أو عدّله قبل الإرسال:</p>' +
+    '<textarea class="input" id="reporttext" rows="12" style="font-size:.85rem">' + esc(text) + "</textarea>" +
+    '<div class="btnrow" style="margin-top:12px">' +
+      '<a class="btn ok block" href="' + waLink(text) + '" target="_blank" rel="noopener">إرسال على واتساب</a>' +
+      '<button class="btn" onclick="copyReport()">نسخ النص</button>' +
+      '<button class="btn" onclick="closeModal()">تمام</button>' +
+    "</div>"
+  );
 }
 
 function reportWaText(r) {
-  var lines = ["تقرير حضور — " + (S.church || ""), r.title,
-    fmtDate(r.session_date || r.created_at) + " · " + fmtTime(r.created_at),
-    "الحاضر: " + r.attended + " من " + r.total,
-    "الغايب: " + r.absent];
-  if (r.present_names && r.present_names.length) lines.push("الحاضرون: " + r.present_names.join("، "));
-  if (r.absent_names && r.absent_names.length) lines.push("الغائبون: " + r.absent_names.join("، "));
-  return lines.join("\n");
+  return reportLines(r, { church: S.church || "", pct: false }).join("\n");
 }
 
 /* ---------- سجل الأيام ---------- */
@@ -13966,22 +14008,15 @@ async function sendReport() {
   if (!d || d.ok !== true) { toast(errMsg(d), "bad"); return; }
 
   var r = d.report;
-  var lines = [];
-  lines.push("تقرير حضور — " + (d.church_name || S.church || ""));
-  lines.push(r.title);
-  lines.push(fmtDate(r.session_date || r.created_at) + " · " + fmtTime(r.created_at));
-  lines.push("الحاضر: " + r.attended + " من " + r.total +
-    (r.total ? " (" + Math.round(r.attended / r.total * 100) + "%)" : ""));
-  lines.push("الغايب: " + r.absent);
-  if (r.present_names && r.present_names.length) lines.push("الحاضرون: " + r.present_names.join("، "));
-  if (r.absent_names && r.absent_names.length) lines.push("الغائبون: " + r.absent_names.join("، "));
-  lines.push("أرسله: " + (r.submitted_by_name || S.name || ""));
-  var text = lines.join("\n");
+  var text = reportLines(r, {
+    church: d.church_name || S.church,
+    sender: r.submitted_by_name || S.name || ""
+  }).join("\n");
 
   modal(
     '<h2>التقرير اتحفظ</h2>' +
     '<p class="hint">المسؤول هيشوفه في صفحة الاجتماع. وده النص الجاهز للواتساب:</p>' +
-    '<textarea class="input" id="reporttext" rows="8" style="font-size:.85rem">' + esc(text) + "</textarea>" +
+    '<textarea class="input" id="reporttext" rows="12" style="font-size:.85rem">' + esc(text) + "</textarea>" +
     '<div class="btnrow" style="margin-top:12px">' +
       '<a class="btn ok block" id="washare" href="' + waLink(text) + '" target="_blank" rel="noopener">إرسال على واتساب</a>' +
       '<button class="btn" onclick="copyReport()">نسخ النص</button>' +
